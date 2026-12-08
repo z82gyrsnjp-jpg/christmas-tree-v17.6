@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Merry Christmas · christmas-tree-v17.6</title>
+<meta name="description" content="A rotating particle Christmas tree with snow, glowing lights and built-in Jingle Bells." />
+<style>
+  :root { --gold: #ffd27a; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #03060f; }
+  body {
+    font-family: "Segoe UI", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #fff;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #sky {
+    position: fixed; inset: 0; display: block;
+    background:
+      radial-gradient(120% 80% at 50% 15%, #0d1b3a 0%, #060b1c 45%, #02030a 100%);
+  }
+  #scene { position: fixed; inset: 0; display: block; }
+
+  .hud {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    padding: 0 24px 26px;
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+    pointer-events: none;
+    text-align: center;
+  }
+  .title {
+    font-size: clamp(20px, 4.4vw, 42px);
+    letter-spacing: .22em;
+    font-weight: 300;
+    text-transform: uppercase;
+    color: #fff6e2;
+    text-shadow: 0 0 18px rgba(255, 205, 120, .55), 0 0 46px rgba(255, 160, 60, .28);
+    animation: breathe 5s ease-in-out infinite;
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: .92; }
+    50% { opacity: 1; text-shadow: 0 0 26px rgba(255, 215, 140, .8), 0 0 64px rgba(255, 160, 60, .38); }
+  }
+  .sub {
+    font-size: clamp(10px, 1.6vw, 13px);
+    letter-spacing: .32em;
+    color: rgba(200, 220, 255, .5);
+    text-transform: uppercase;
+  }
+  .controls {
+    position: fixed; top: 18px; right: 18px;
+    display: flex; gap: 10px; align-items: center;
+  }
+  button {
+    pointer-events: auto;
+    font: inherit; font-size: 13px; letter-spacing: .08em;
+    color: #ffe6b8;
+    background: rgba(255, 255, 255, .06);
+    border: 1px solid rgba(255, 214, 140, .35);
+    padding: 9px 16px;
+    border-radius: 999px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    transition: .25s;
+  }
+  button:hover { background: rgba(255, 214, 140, .16); border-color: rgba(255, 214, 140, .7); }
+  button.on { background: rgba(255, 190, 90, .22); color: #fff; box-shadow: 0 0 20px rgba(255, 190, 90, .35); }
+  .tip {
+    position: fixed; left: 18px; top: 20px;
+    font-size: 11px; letter-spacing: .18em; color: rgba(180, 200, 240, .35);
+    text-transform: uppercase;
+  }
+  @media (max-width: 640px) {
+    .tip { display: none; }
+    .controls { top: 12px; right: 12px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<canvas id="scene"></canvas>
+
+<div class="tip">christmas-tree-v17.6</div>
+
+<div class="controls">
+  <button id="btnMusic">♪ 播放音乐</button>
+  <button id="btnSpeed">转速 ×1</button>
+</div>
+
+<div class="hud">
+  <div class="title">Merry Christmas</div>
+  <div class="sub">2026 · christmas-tree v17.6</div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const sky = document.getElementById("sky");
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+  const sctx = sky.getContext("2d");
+
+  let W = 0, H = 0, DPR = 1;
+  let cx = 0, cy = 0, baseR = 0, treeH = 0, fov = 900;
+
+  // ---------------------------------------------------------------- tree data
+  const TREE = { points: [], lights: [], snow: [], stars: [] };
+  const COLORS = ["#ff4d5e", "#ffd257", "#ffe9a8", "#5ad1ff", "#b46bff", "#6dffb0", "#ffffff"];
+
+  function buildTree() {
+    TREE.points.length = 0;
+    TREE.lights.length = 0;
+
+    const STRANDS = 9;
+    const PER_STRAND = 190;
+    const height = treeH;
+    const maxR = baseR;
+
+    for (let s = 0; s < STRANDS; s++) {
+      const offset = (s / STRANDS) * Math.PI * 2;
+      for (let i = 0; i < PER_STRAND; i++) {
+        const t = i / PER_STRAND;             // 0 = apex, 1 = base
+        const y = -height * 0.5 + t * height;
+        const spiral = t * Math.PI * 2 * 3.1 + offset;
+        const r = maxR * Math.pow(t, 0.92);
+        const jitter = r * (Math.random() - 0.5) * 0.22;
+        const ang = spiral + (Math.random() - 0.5) * 0.28;
+        const rr = r + jitter;
+        const px = Math.cos(ang) * rr;
+        const pz = Math.sin(ang) * rr;
+        const py = y + (Math.random() - 0.5) * height * 0.012;
+
+        const isLight = Math.random() < 0.055;
+        TREE.points.push({
+          x: px, y: py, z: pz,
+          size: isLight ? 2.3 : 1.25 + Math.random() * 0.9,
+          light: isLight,
+          color: isLight
+            ? COLORS[(Math.random() * COLORS.length) | 0]
+            : `hsl(${118 + Math.random() * 42}, ${58 + Math.random() * 22}%, ${22 + Math.random() * 26}%)`,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.6 + Math.random() * 2.2
+        });
+      }
+    }
+
+    // inner glow fog of the tree body
+    for (let i = 0; i < 900; i++) {
+      const t = Math.pow(Math.random(), 0.75);
+      const y = -height * 0.5 + t * height;
+      const r = maxR * Math.pow(t, 0.95) * Math.sqrt(Math.random()) * 0.95;
+      const a = Math.random() * Math.PI * 2;
+      TREE.points.push({
+        x: Math.cos(a) * r, y, z: Math.sin(a) * r,
+        size: 0.9 + Math.random() * 1.1,
+        light: false,
+        color: `hsl(${132 + Math.random() * 26}, 52%, ${11 + Math.random() * 12}%)`,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.4 + Math.random()
+      });
+    }
+
+    // ornaments: bigger glowing baubles on the surface
+    for (let i = 0; i < 46; i++) {
+      const t = 0.12 + Math.random() * 0.86;
+      const y = -height * 0.5 + t * height;
+      const r = maxR * Math.pow(t, 0.92);
+      const a = Math.random() * Math.PI * 2;
+      TREE.lights.push({
+        x: Math.cos(a) * r, y, z: Math.sin(a) * r,
+        size: 3.4 + Math.random() * 2.4,
+        color: COLORS[(Math.random() * COLORS.length) | 0],
+        phase: Math.random() * Math.PI * 2,
+        speed: 1.1 + Math.random() * 1.8
+      });
+    }
+  }
+
+  function buildSnow() {
+    TREE.snow.length = 0;
+    const count = Math.min(260, Math.round((W * H) / 9000));
+    for (let i = 0; i < count; i++) {
+      TREE.snow.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 0.6 + Math.random() * 2.1,
+        vy: 0.25 + Math.random() * 0.9,
+        vx: -0.22 + Math.random() * 0.44,
+        sway: Math.random() * Math.PI * 2,
+        swaySpeed: 0.4 + Math.random() * 1.1,
+        alpha: 0.35 + Math.random() * 0.55
+      });
+    }
+  }
+
+  function buildStars() {
+    TREE.stars.length = 0;
+    for (let i = 0; i < 170; i++) {
+      TREE.stars.push({
+        x: Math.random() * W,
+        y: Math.random() * H * 0.72,
+        r: Math.random() * 1.2 + 0.2,
+        a: Math.random() * 0.7 + 0.1,
+        tw: Math.random() * Math.PI * 2,
+        tws: 0.3 + Math.random() * 1.2
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------ sizing
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    [sky, canvas].forEach((c) => {
+      c.width = Math.floor(W * DPR);
+      c.height = Math.floor(H * DPR);
+      c.style.width = W + "px";
+      c.style.height = H + "px";
+    });
+    sctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    cx = W / 2;
+    cy = H * 0.53;
+    treeH = Math.min(H * 0.66, W * 1.05);
+    baseR = treeH * 0.32;
+    fov = treeH * 1.45;
+
+    buildTree();
+    buildSnow();
+    buildStars();
+    paintSky();
+  }
+
+  // -------------------------------------------------------------- background
+  function paintSky() {
+    sctx.clearRect(0, 0, W, H);
+    const g = sctx.createRadialGradient(cx, cy - treeH * 0.42, 0, cx, cy, Math.max(W, H) * 0.95);
+    g.addColorStop(0, "rgba(28, 52, 104, 0.55)");
+    g.addColorStop(0.45, "rgba(9, 18, 42, 0.35)");
+    g.addColorStop(1, "rgba(2, 3, 10, 0)");
+    sctx.fillStyle = g;
+    sctx.fillRect(0, 0, W, H);
+  }
+
+  // -------------------------------------------------------------- animation
+  let angle = 0;
+  let speedMul = 1;
+  let last = performance.now();
+
+  function project(x, y, z, cos, sin) {
+    const rx = x * cos - z * sin;
+    const rz = x * sin + z * cos;
+    const scale = fov / (fov + rz + baseR * 2.2);
+    return { sx: cx + rx * scale, sy: cy + y * scale, sc: scale, depth: rz };
+  }
+
+  function drawSnow(dt) {
+    for (const s of TREE.snow) {
+      s.sway += s.swaySpeed * dt;
+      s.y += s.vy * dt * 60 * 0.35;
+      s.x += (s.vx + Math.sin(s.sway) * 0.35) * dt * 60 * 0.35;
+      if (s.y > H + 8) { s.y = -8; s.x = Math.random() * W; }
+      if (s.x < -8) s.x = W + 8;
+      if (s.x > W + 8) s.x = -8;
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(226, 240, 255, ${s.alpha})`;
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawStars(t) {
+    for (const s of TREE.stars) {
+      const tw = 0.55 + 0.45 * Math.sin(t * s.tws + s.tw);
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(200, 225, 255, ${s.a * tw})`;
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawStarTop(t) {
+    const y = cy - treeH * 0.5 - treeH * 0.045;
+    const pulse = 0.82 + 0.18 * Math.sin(t * 2.6);
+
+    const halo = ctx.createRadialGradient(cx, y, 0, cx, y, treeH * 0.19 * pulse);
+    halo.addColorStop(0, "rgba(255, 244, 200, 0.95)");
+    halo.addColorStop(0.25, "rgba(255, 214, 120, 0.42)");
+    halo.addColorStop(1, "rgba(255, 180, 60, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, y, treeH * 0.19 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // five-point star
+    const R = treeH * 0.045 * pulse;
+    const r = R * 0.42;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 === 0 ? R : r;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = cx + Math.cos(a) * rad;
+      const py = y + Math.sin(a) * rad;
+      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#fff8d8";
+    ctx.shadowColor = "rgba(255, 214, 130, 0.95)";
+    ctx.shadowBlur = 26;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  function drawGround(t) {
+    const py = cy + treeH * 0.5 + treeH * 0.02;
+    const g = ctx.createRadialGradient(cx, py, 0, cx, py, baseR * 2.5);
+    g.addColorStop(0, "rgba(120, 200, 255, 0.20)");
+    g.addColorStop(0.4, "rgba(60, 120, 220, 0.09)");
+    g.addColorStop(1, "rgba(30, 60, 140, 0)");
+    ctx.save();
+    ctx.translate(cx, py);
+    ctx.scale(1, 0.30);
+    ctx.translate(-cx, -py);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, py, baseR * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTree(t, dt) {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    ctx.globalCompositeOperation = "lighter";
+
+    for (const p of TREE.points) {
+      const pr = project(p.x, p.y, p.z, cos, sin);
+      const fog = Math.max(0.18, Math.min(1, 1.25 - (pr.depth + baseR) / (baseR * 3.4)));
+      ctx.globalAlpha = fog;
+      ctx.fillStyle = p.color;
+      const size = p.size * pr.sc;
+      ctx.beginPath();
+      ctx.arc(pr.sx, pr.sy, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+
+    for (const l of TREE.lights) {
+      const pr = project(l.x, l.y, l.z, cos, sin);
+      const blink = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * l.speed + l.phase));
+      const fog = Math.max(0.25, Math.min(1, 1.2 - (pr.depth + baseR) / (baseR * 3.6)));
+      const rr = l.size * pr.sc * (0.85 + 0.25 * blink);
+
+      const glow = ctx.createRadialGradient(pr.sx, pr.sy, 0, pr.sx, pr.sy, rr * 3.4);
+      glow.addColorStop(0, l.color);
+      glow.addColorStop(0.35, l.color);
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = blink * fog * 0.85;
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(pr.sx, pr.sy, rr * 3.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = Math.min(1, blink * fog);
+      ctx.fillStyle = "#fffdf2";
+      ctx.beginPath();
+      ctx.arc(pr.sx, pr.sy, rr * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const t = now / 1000;
+
+    angle += dt * 0.34 * speedMul;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "source-over";
+
+    drawStars(t);
+    drawGround(t);
+    drawTree(t, dt);
+    drawStarTop(t);
+    drawSnow(dt);
+
+    requestAnimationFrame(frame);
+  }
+
+  // ------------------------------------------------------------------- audio
+  const JINGLE = (() => {
+    const N = {
+      C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0,
+      A4: 440.0, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25
+    };
+    return [
+      ["E4", 1], ["E4", 1], ["E4", 2],
+      ["E4", 1], ["E4", 1], ["E4", 2],
+      ["E4", 1], ["G4", 1], ["C4", 1.5], ["D4", 0.5], ["E4", 4],
+      ["F4", 1], ["F4", 1], ["F4", 1.5], ["F4", 0.5],
+      ["F4", 1], ["E4", 1], ["E4", 1], ["E4", 0.5], ["E4", 0.5],
+      ["E4", 1], ["D4", 1], ["D4", 1], ["E4", 1], ["D4", 2], ["G4", 2],
+      ["E4", 1], ["E4", 1], ["E4", 2],
+      ["E4", 1], ["E4", 1], ["E4", 2],
+      ["E4", 1], ["G4", 1], ["C4", 1.5], ["D4", 0.5], ["E4", 4],
+      ["F4", 1], ["F4", 1], ["F4", 1.5], ["F4", 0.5],
+      ["F4", 1], ["E4", 1], ["E4", 1], ["E4", 0.5], ["E4", 0.5],
+      ["G4", 1], ["G4", 1], ["F4", 1], ["D4", 1], ["C4", 4]
+    ].map(([n, b]) => ({ f: N[n], b }));
+  })();
+
+  let audioCtx = null;
+  let musicOn = false;
+  let musicTimer = null;
+
+  function playNote(freq, when, dur) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, when);
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.exponentialRampToValueAtTime(0.16, when + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + dur * 0.92);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(when);
+    osc.stop(when + dur);
+
+    // soft bell overtone
+    const o2 = audioCtx.createOscillator();
+    const g2 = audioCtx.createGain();
+    o2.type = "sine";
+    o2.frequency.setValueAtTime(freq * 2, when);
+    g2.gain.setValueAtTime(0.0001, when);
+    g2.gain.exponentialRampToValueAtTime(0.045, when + 0.015);
+    g2.gain.exponentialRampToValueAtTime(0.0001, when + dur * 0.7);
+    o2.connect(g2).connect(audioCtx.destination);
+    o2.start(when);
+    o2.stop(when + dur);
+  }
+
+  function scheduleJingle() {
+    const beat = 0.30;
+    let t = audioCtx.currentTime + 0.15;
+    let total = 0;
+    for (const note of JINGLE) {
+      const dur = note.b * beat;
+      playNote(note.f, t, dur);
+      t += dur;
+      total += dur;
+    }
+    musicTimer = setTimeout(() => { if (musicOn) scheduleJingle(); }, (total + 0.6) * 1000);
+  }
+
+  function toggleMusic() {
+    const btn = document.getElementById("btnMusic");
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    musicOn = !musicOn;
+    if (musicOn) {
+      btn.textContent = "♪ 暂停音乐";
+      btn.classList.add("on");
+      scheduleJingle();
+    } else {
+      btn.textContent = "♪ 播放音乐";
+      btn.classList.remove("on");
+      clearTimeout(musicTimer);
+    }
+  }
+
+  // ------------------------------------------------------------------ events
+  document.getElementById("btnMusic").addEventListener("click", toggleMusic);
+  document.getElementById("btnSpeed").addEventListener("click", (e) => {
+    const order = [1, 2, 0.35];
+    const cur = order.indexOf(speedMul);
+    speedMul = order[(cur + 1) % order.length];
+    e.currentTarget.textContent = "转速 ×" + speedMul;
+  });
+
+  let dragging = false, lastX = 0;
+  const onDown = (x) => { dragging = true; lastX = x; };
+  const onMove = (x) => {
+    if (!dragging) return;
+    angle += (x - lastX) * 0.008;
+    lastX = x;
+  };
+  const onUp = () => { dragging = false; };
+
+  canvas.addEventListener("pointerdown", (e) => onDown(e.clientX));
+  window.addEventListener("pointermove", (e) => onMove(e.clientX));
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 160);
+  });
+
+  resize();
+  requestAnimationFrame((t) => { last = t; frame(t); });
+})();
+</script>
+</body>
+</html>
